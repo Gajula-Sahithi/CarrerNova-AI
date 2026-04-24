@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+
 import Groq from 'groq-sdk';
 
 // Type definitions
@@ -46,11 +46,9 @@ interface RetryOptions {
 
 type Stream = 'Science' | 'Commerce' | 'Arts' | 'Design';
 
-// Fallback API Service - Tries Gemini first, then Groq
+// Fallback API Service - Uses Groq
 class AIService {
-  private gemini: GoogleGenerativeAI | null = null;
   private groq: Groq | null = null;
-  private geminiAvailable = false;
   private groqAvailable = false;
 
   constructor() {
@@ -58,24 +56,11 @@ class AIService {
   }
 
   private initializeServices() {
-    // Initialize Gemini
-    const geminiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (geminiKey && geminiKey !== 'AIzaSyD1-EXAMPLE_KEY-DontUseInProd') {
-      try {
-        this.gemini = new GoogleGenerativeAI(geminiKey);
-        this.geminiAvailable = true;
-        console.log('✅ Gemini API initialized');
-      } catch (error) {
-        console.warn('❌ Gemini API initialization failed:', error);
-        this.geminiAvailable = false;
-      }
-    }
-
     // Initialize Groq
     const groqKey = import.meta.env.VITE_GROQ_API_KEY;
     if (groqKey && groqKey !== 'gsk_EXAMPLE_KEY-DontUseInProd') {
       try {
-        this.groq = new Groq({ apiKey: groqKey });
+        this.groq = new Groq({ apiKey: groqKey, dangerouslyAllowBrowser: true });
         this.groqAvailable = true;
         console.log('✅ Groq API initialized');
       } catch (error) {
@@ -84,31 +69,18 @@ class AIService {
       }
     }
 
-    if (!this.geminiAvailable && !this.groqAvailable) {
+    if (!this.groqAvailable) {
       console.warn('⚠️ No AI services available. Please configure API keys.');
     }
   }
 
   async generateContent(prompt: string): Promise<string> {
-    // Try Gemini first
-    if (this.geminiAvailable && this.gemini) {
-      try {
-        const model = this.gemini.getGenerativeModel({ model: "gemini-1.5-flash" });
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        return response.text();
-      } catch (error) {
-        console.warn('⚠️ Gemini API failed, trying Groq:', error);
-        this.geminiAvailable = false;
-      }
-    }
-
-    // Fallback to Groq
+    // Try Groq first
     if (this.groqAvailable && this.groq) {
       try {
         const completion = await this.groq.chat.completions.create({
           messages: [{ role: "user", content: prompt }],
-          model: "mixtral-8x7b-32768",
+          model: "llama-3.1-8b-instant",
           temperature: 0.7,
           max_tokens: 1000,
         });
@@ -124,9 +96,8 @@ class AIService {
 
   getServiceStatus() {
     return {
-      gemini: this.geminiAvailable,
       groq: this.groqAvailable,
-      anyAvailable: this.geminiAvailable || this.groqAvailable
+      anyAvailable: this.groqAvailable
     };
   }
 }
@@ -541,7 +512,7 @@ function App() {
     // Check if any AI service is available
     const serviceStatus = aiService.getServiceStatus();
     if (!serviceStatus.anyAvailable) {
-      alert('Please configure at least one AI API key (Gemini or Groq) in the .env file');
+      alert('Please configure Groq API key in the .env file');
       return;
     }
 
@@ -603,6 +574,8 @@ function App() {
       3. 5 essential skills needed
       4. Salary range in Indian market (₹X-Y LPA format)
       
+      IMPORTANT: Respond ONLY with a valid JSON array. Do not include any introductory text, explanations, or markdown formatting. Your entire response must be valid JSON that can be parsed directly.
+      
       Format your response as a JSON array with this structure:
       [
         {
@@ -619,7 +592,18 @@ function App() {
         throw new Error('Empty response from API');
       }
       
-      const cleanedResponse = aiResponseText.replace(/```json\n?|\n?```/g, '').trim();
+      // Try to extract JSON from the response
+      let cleanedResponse = aiResponseText.trim();
+      
+      // Remove markdown code blocks if present
+      cleanedResponse = cleanedResponse.replace(/```json\n?|\n?```/g, '').trim();
+      
+      // Try to find JSON array in the response
+      const jsonMatch = cleanedResponse.match(/\[.*\]/s);
+      if (jsonMatch) {
+        cleanedResponse = jsonMatch[0];
+      }
+      
       const recommendations = JSON.parse(cleanedResponse);
       
       if (!Array.isArray(recommendations) || recommendations.length === 0) {
@@ -644,33 +628,33 @@ function App() {
   // Render Functions
   const renderNavigation = () => (
     <nav className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-200 shadow-sm">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
+      <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8">
+        <div className="flex justify-between items-center h-14 sm:h-16">
           <div 
             className="flex items-center space-x-2 cursor-pointer"
             onClick={() => setActiveFeature('home')}
           >
-            <div className="w-8 h-8 bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg flex items-center justify-center">
-              <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg flex items-center justify-center">
+              <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
             </div>
-            <h1 className="text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent">
+            <h1 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent">
               CareerBuddy.AI
             </h1>
           </div>
           
-          <div className="flex space-x-1 sm:space-x-4">
+          <div className="flex space-x-1 sm:space-x-2 lg:space-x-4 overflow-x-auto no-scrollbar">
             {[
               { key: 'home', label: 'Home', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
-              { key: 'quiz', label: 'Stream Quiz', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
-              { key: 'chatbot', label: 'AI Chatbot', icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z' },
-              { key: 'btech-advisor', label: 'B.Tech Advisor', icon: 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z' }
+              { key: 'quiz', label: 'Quiz', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
+              { key: 'chatbot', label: 'Chat', icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z' },
+              { key: 'btech-advisor', label: 'B.Tech', icon: 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z' }
             ].map(({ key, label, icon }) => (
               <button
                 key={key}
                 onClick={() => setActiveFeature(key)}
-                className={`px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 flex items-center space-x-1 ${
+                className={`px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all duration-200 flex items-center space-x-1 flex-shrink-0 touch-target ${
                   activeFeature === key
                     ? 'bg-purple-100 text-purple-700 shadow-sm'
                     : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
@@ -689,66 +673,66 @@ function App() {
   );
 
   const renderHome = () => (
-    <div className="min-h-screen bg-gradient-animated-home flex items-center justify-center p-4">
-      <div className="max-w-4xl mx-auto text-center">
-        <div className="mb-8">
-          <h1 className="text-4xl sm:text-6xl font-bold mb-4 bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent animate-pulse">
+    <div className="min-h-screen bg-gradient-animated-home flex items-center justify-center p-3 sm:p-4 md:p-6">
+      <div className="max-w-4xl mx-auto text-center w-full">
+        <div className="mb-6 sm:mb-8">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold mb-3 sm:mb-4 bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent animate-pulse">
             CareerBuddy.AI
           </h1>
-          <p className="text-xl sm:text-2xl text-gray-700 font-light">
+          <p className="text-lg sm:text-xl md:text-2xl text-gray-700 font-light px-2">
             Your personalized guide to a bright future!
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8">
           <button
             onClick={() => setActiveFeature('quiz')}
-            className="bg-white/90 backdrop-blur-sm p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group"
+            className="bg-white/90 backdrop-blur-sm p-4 sm:p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group touch-target"
           >
-            <div className="w-12 h-12 bg-gradient-to-r from-green-500 to-emerald-500 rounded-xl flex items-center justify-center mx-auto mb-4 group-hover:rotate-12 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-r from-green-500 to-emerald-500 rounded-xl flex items-center justify-center mx-auto mb-3 sm:mb-4 group-hover:rotate-12 transition-transform duration-300">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
             </div>
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">Start Your Career Journey</h3>
-            <p className="text-gray-600 text-sm">Take our stream selector quiz to discover your ideal career path</p>
+            <h3 className="text-base sm:text-lg font-semibold text-gray-800 mb-1 sm:mb-2">Start Your Career Journey</h3>
+            <p className="text-gray-600 text-xs sm:text-sm">Take our stream selector quiz to discover your ideal career path</p>
           </button>
 
           <button
             onClick={() => setActiveFeature('chatbot')}
-            className="bg-white/90 backdrop-blur-sm p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group"
+            className="bg-white/90 backdrop-blur-sm p-4 sm:p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group touch-target"
           >
-            <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-xl flex items-center justify-center mx-auto mb-4 group-hover:rotate-12 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-xl flex items-center justify-center mx-auto mb-3 sm:mb-4 group-hover:rotate-12 transition-transform duration-300">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
             </div>
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">Ask AI Chatbot</h3>
-            <p className="text-gray-600 text-sm">Get instant answers to your career-related questions</p>
+            <h3 className="text-base sm:text-lg font-semibold text-gray-800 mb-1 sm:mb-2">Ask AI Chatbot</h3>
+            <p className="text-gray-600 text-xs sm:text-sm">Get instant answers to your career-related questions</p>
           </button>
 
           <button
             onClick={() => setActiveFeature('btech-advisor')}
-            className="bg-white/90 backdrop-blur-sm p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group"
+            className="bg-white/90 backdrop-blur-sm p-4 sm:p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 group touch-target"
           >
-            <div className="w-12 h-12 bg-gradient-to-r from-purple-500 to-pink-500 rounded-xl flex items-center justify-center mx-auto mb-4 group-hover:rotate-12 transition-transform duration-300">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-r from-purple-500 to-pink-500 rounded-xl flex items-center justify-center mx-auto mb-3 sm:mb-4 group-hover:rotate-12 transition-transform duration-300">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
               </svg>
             </div>
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">B.Tech Career Advisor</h3>
-            <p className="text-gray-600 text-sm">Get personalized career recommendations for engineering students</p>
+            <h3 className="text-base sm:text-lg font-semibold text-gray-800 mb-1 sm:mb-2">B.Tech Career Advisor</h3>
+            <p className="text-gray-600 text-xs sm:text-sm">Get personalized career recommendations for engineering students</p>
           </button>
         </div>
 
         <button
           disabled
-          className="bg-gray-200 text-gray-500 px-8 py-3 rounded-xl font-medium cursor-not-allowed mb-8"
+          className="bg-gray-200 text-gray-500 px-6 sm:px-8 py-3 rounded-xl font-medium cursor-not-allowed mb-6 sm:mb-8 text-sm sm:text-base"
         >
           More Features Coming Soon! 🚀
         </button>
 
-        <div className="text-sm text-gray-500 bg-white/50 backdrop-blur-sm rounded-lg p-3 inline-block">
+        <div className="text-xs sm:text-sm text-gray-500 bg-white/50 backdrop-blur-sm rounded-lg p-2 sm:p-3 inline-block">
           User ID: {userId}
         </div>
       </div>
@@ -756,20 +740,20 @@ function App() {
   );
 
   const renderQuiz = () => (
-    <div className="min-h-screen bg-gradient-animated-quiz p-4">
-      <div className="max-w-3xl mx-auto pt-8">
+    <div className="min-h-screen bg-gradient-animated-quiz p-3 sm:p-4 md:p-6">
+      <div className="max-w-3xl mx-auto pt-6 sm:pt-8">
         {/* Progress Bar */}
-        <div className="mb-8">
+        <div className="mb-6 sm:mb-8">
           <div className="flex justify-between items-center mb-2">
-            <span className="text-sm font-medium text-gray-600">
+            <span className="text-xs sm:text-sm font-medium text-gray-600">
               Question {currentQuestion + 1} of {quizQuestions.length}
             </span>
-            <span className="text-sm font-medium text-gray-600">
+            <span className="text-xs sm:text-sm font-medium text-gray-600">
               {Math.round(quizProgress)}% Complete
             </span>
           </div>
           <div className="w-full bg-gray-200 rounded-full h-2">
-            <div 
+            <div
               className="bg-gradient-to-r from-purple-600 to-blue-600 h-2 rounded-full transition-all duration-500"
               style={{ width: `${quizProgress}%` }}
             ></div>
@@ -777,17 +761,17 @@ function App() {
         </div>
 
         {/* Question Card */}
-        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-8 mb-8">
-          <h2 className="text-2xl font-bold text-gray-800 mb-8 text-center">
+        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-4 sm:p-6 md:p-8 mb-6 sm:mb-8">
+          <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-6 sm:mb-8 text-center px-2">
             {quizQuestions[currentQuestion].question}
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             {quizQuestions[currentQuestion].options.map((option, index) => (
               <button
                 key={index}
                 onClick={() => handleQuizAnswer(option)}
-                className={`p-4 rounded-xl border-2 transition-all duration-200 text-left hover:scale-105 ${
+                className={`p-3 sm:p-4 rounded-xl border-2 transition-all duration-200 text-left hover:scale-105 touch-target ${
                   selectedOption === option
                     ? 'border-purple-500 bg-purple-50'
                     : 'border-gray-200 bg-white hover:border-gray-300'
@@ -807,16 +791,13 @@ function App() {
           <button
             onClick={handleNextQuestion}
             disabled={!selectedOption}
-            className={`px-8 py-3 rounded-xl font-medium transition-all duration-200 ${
+            className={`px-6 sm:px-8 py-3 rounded-xl font-medium transition-all duration-200 text-sm sm:text-base touch-target ${
               selectedOption
                 ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:shadow-lg hover:scale-105 active:scale-95'
                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
             }`}
           >
-            {currentQuestion === quizQuestions.length - 1 ? 'Finish Quiz' : 'Next Question'}
-            <svg className="w-5 h-5 inline-block ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
+            {currentQuestion < quizQuestions.length - 1 ? 'Next Question' : 'See Results'}
           </button>
         </div>
       </div>
@@ -824,39 +805,39 @@ function App() {
   );
 
   const renderRecommender = () => (
-    <div className="min-h-screen bg-gradient-animated-recommender p-4">
-      <div className="max-w-6xl mx-auto pt-8">
+    <div className="min-h-screen bg-gradient-animated-recommender p-3 sm:p-4 md:p-6">
+      <div className="max-w-6xl mx-auto pt-6 sm:pt-8">
         {/* Header */}
-        <div className="text-center mb-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-r from-green-500 to-emerald-500 rounded-full mb-4">
-            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="text-center mb-8 sm:mb-12">
+          <div className="inline-flex items-center justify-center w-12 h-12 sm:w-16 sm:h-16 bg-gradient-to-r from-green-500 to-emerald-500 rounded-full mb-3 sm:mb-4">
+            <svg className="w-6 h-6 sm:w-8 sm:h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
             </svg>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-gray-800 mb-2">Great Choice!</h1>
-          <p className="text-xl text-gray-600 mb-4">Your Recommended Stream:</p>
-          <div className="inline-block bg-gradient-to-r from-purple-600 to-blue-600 text-white px-8 py-3 rounded-2xl font-bold text-2xl">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 mb-2">Great Choice!</h1>
+          <p className="text-lg sm:text-xl text-gray-600 mb-3 sm:mb-4">Your Recommended Stream:</p>
+          <div className="inline-block bg-gradient-to-r from-purple-600 to-blue-600 text-white px-6 sm:px-8 py-2 sm:py-3 rounded-2xl font-bold text-xl sm:text-2xl">
             {recommendedStream}
           </div>
         </div>
 
         {/* Career Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 mb-8 sm:mb-12">
           {recommendedStream && careerData[recommendedStream]?.map((career: Career, index: number) => (
             <div key={index} className="career-card-container">
               <div className="career-card">
                 <div className="career-card-front">
-                  <div className="text-4xl mb-4">{career.icon}</div>
-                  <h3 className="text-xl font-bold text-gray-800 mb-3">{career.name}</h3>
-                  <p className="text-gray-600 text-sm leading-relaxed">{career.description}</p>
+                  <div className="text-3xl sm:text-4xl mb-3 sm:mb-4">{career.icon}</div>
+                  <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-2 sm:mb-3">{career.name}</h3>
+                  <p className="text-gray-600 text-xs sm:text-sm leading-relaxed">{career.description}</p>
                 </div>
                 <div className="career-card-back">
-                  <div className="text-2xl mb-4">{career.icon}</div>
-                  <h3 className="text-lg font-bold text-white mb-3">{career.name}</h3>
-                  <p className="text-white/90 text-sm mb-4">Quick Look</p>
+                  <div className="text-2xl sm:text-3xl mb-3 sm:mb-4">{career.icon}</div>
+                  <h3 className="text-base sm:text-lg font-bold text-white mb-2 sm:mb-3">{career.name}</h3>
+                  <p className="text-white/90 text-xs sm:text-sm mb-3 sm:mb-4">Quick Look</p>
                   <button
                     onClick={() => openCareerModal(career)}
-                    className="bg-white text-purple-600 px-4 py-2 rounded-lg font-medium hover:bg-white/90 transition-colors duration-200"
+                    className="bg-white text-purple-600 px-3 sm:px-4 py-2 rounded-lg font-medium hover:bg-white/90 transition-colors duration-200 text-sm sm:text-base touch-target"
                   >
                     Explore More
                   </button>
@@ -873,9 +854,9 @@ function App() {
               resetQuiz();
               setActiveFeature('quiz');
             }}
-            className="bg-white/90 backdrop-blur-sm text-gray-800 px-8 py-3 rounded-xl font-medium hover:bg-white transition-all duration-200 hover:scale-105 shadow-lg"
+            className="bg-white/90 backdrop-blur-sm text-gray-800 px-6 sm:px-8 py-3 rounded-xl font-medium hover:bg-white transition-all duration-200 hover:scale-105 shadow-lg text-sm sm:text-base touch-target"
           >
-            <svg className="w-5 h-5 inline-block mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5 inline-block mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             Retake Quiz
@@ -886,15 +867,15 @@ function App() {
   );
 
   const renderChatbot = () => (
-    <div className="min-h-screen bg-gradient-animated-chatbot p-4">
-      <div className="max-w-4xl mx-auto h-screen flex flex-col pt-8 pb-4">
+    <div className="min-h-screen bg-gradient-animated-chatbot p-3 sm:p-4 md:p-6">
+      <div className="max-w-4xl mx-auto h-screen flex flex-col pt-6 sm:pt-8 pb-4">
         {/* Header */}
-        <div className="text-center mb-6">
-          <h1 className="text-3xl font-bold text-gray-800 mb-2">AI Career Chatbot</h1>
-          <p className="text-gray-600">Ask me anything about careers and education!</p>
-          <p className="text-sm text-gray-500 mt-2">
-            {!import.meta.env.VITE_GEMINI_API_KEY || import.meta.env.VITE_GEMINI_API_KEY === 'AIzaSyD1-EXAMPLE_KEY-DontUseInProd' ? (
-              <span className="text-yellow-600">⚠️ Please configure your Gemini API key in .env file</span>
+        <div className="text-center mb-4 sm:mb-6">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-800 mb-2">AI Career Chatbot</h1>
+          <p className="text-sm sm:text-base text-gray-600 px-2">Ask me anything about careers and education!</p>
+          <p className="text-xs sm:text-sm text-gray-500 mt-2">
+            {!import.meta.env.VITE_GROQ_API_KEY || import.meta.env.VITE_GROQ_API_KEY === 'gsk_EXAMPLE_KEY-DontUseInProd' ? (
+              <span className="text-yellow-600">⚠️ Please configure your Groq API key in .env file</span>
             ) : (
               <span className="text-green-600">✅ AI services connected</span>
             )}
@@ -903,15 +884,15 @@ function App() {
         </div>
 
         {/* Chat Messages */}
-        <div className="flex-1 bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-6 mb-6 overflow-hidden">
-          <div className="h-full overflow-y-auto space-y-4">
+        <div className="flex-1 bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-3 sm:p-4 md:p-6 mb-4 sm:mb-6 overflow-hidden">
+          <div className="h-full overflow-y-auto space-y-3 sm:space-y-4">
             {chatMessages.map((message, index) => (
               <div
                 key={index}
                 className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-xs sm:max-w-md px-4 py-3 rounded-2xl ${
+                  className={`max-w-[85%] sm:max-w-xs md:max-w-md px-3 sm:px-4 py-2 sm:py-3 rounded-2xl text-sm sm:text-base ${
                     message.type === 'user'
                       ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white'
                       : 'bg-gray-100 text-gray-800'
@@ -921,10 +902,10 @@ function App() {
                 </div>
               </div>
             ))}
-            
+
             {isTyping && (
               <div className="flex justify-start">
-                <div className="bg-gray-100 px-4 py-3 rounded-2xl">
+                <div className="bg-gray-100 px-3 sm:px-4 py-2 sm:py-3 rounded-2xl">
                   <div className="typing-indicator">
                     <span></span>
                     <span></span>
@@ -938,27 +919,27 @@ function App() {
         </div>
 
         {/* Chat Input */}
-        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-4">
-          <div className="flex space-x-4">
+        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-3 sm:p-4">
+          <div className="flex space-x-2 sm:space-x-4">
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
               placeholder="Type your career question here..."
-              className="flex-1 px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+              className="flex-1 px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm sm:text-base"
               disabled={isTyping}
             />
             <button
               onClick={handleSendMessage}
               disabled={!chatInput.trim() || isTyping}
-              className={`px-6 py-3 rounded-xl font-medium transition-all duration-200 ${
+              className={`px-4 sm:px-6 py-2 sm:py-3 rounded-xl font-medium transition-all duration-200 touch-target ${
                 chatInput.trim() && !isTyping
                   ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:shadow-lg hover:scale-105 active:scale-95'
                   : 'bg-gray-300 text-gray-500 cursor-not-allowed'
               }`}
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
               </svg>
             </button>
@@ -969,30 +950,30 @@ function App() {
   );
 
   const renderBtechAdvisor = () => (
-    <div className="min-h-screen bg-gradient-animated-btech p-4">
-      <div className="max-w-4xl mx-auto pt-8">
+    <div className="min-h-screen bg-gradient-animated-btech p-3 sm:p-4 md:p-6">
+      <div className="max-w-4xl mx-auto pt-6 sm:pt-8">
         {/* Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-r from-orange-500 to-red-500 rounded-full mb-4">
-            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="text-center mb-6 sm:mb-8">
+          <div className="inline-flex items-center justify-center w-12 h-12 sm:w-16 sm:h-16 bg-gradient-to-r from-orange-500 to-red-500 rounded-full mb-3 sm:mb-4">
+            <svg className="w-6 h-6 sm:w-8 sm:h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
             </svg>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-gray-800 mb-2">B.Tech Career Advisor</h1>
-          <p className="text-gray-600 mb-2">Get personalized career recommendations based on your engineering background</p>
-          <p className="text-sm text-gray-500">
-            {!import.meta.env.VITE_GEMINI_API_KEY || import.meta.env.VITE_GEMINI_API_KEY === 'AIzaSyD1-EXAMPLE_KEY-DontUseInProd' 
-              ? '⚠️ Please configure your Gemini API key for AI-powered recommendations'
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 mb-2">B.Tech Career Advisor</h1>
+          <p className="text-sm sm:text-base text-gray-600 mb-2 px-2">Get personalized career recommendations based on your engineering background</p>
+          <p className="text-xs sm:text-sm text-gray-500">
+            {!import.meta.env.VITE_GROQ_API_KEY || import.meta.env.VITE_GROQ_API_KEY === 'gsk_EXAMPLE_KEY-DontUseInProd'
+              ? '⚠️ Please configure your Groq API key for AI-powered recommendations'
               : '🤖 AI-powered recommendations are active!'
             }
           </p>
         </div>
 
         {/* Input Form */}
-        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-8 mb-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-4 sm:p-6 md:p-8 mb-6 sm:mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mb-4 sm:mb-6">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
                 Your B.Tech Branch
               </label>
               <input
@@ -1000,11 +981,11 @@ function App() {
                 value={btechBranch}
                 onChange={(e) => setBtechBranch(e.target.value)}
                 placeholder="e.g., Computer Science, Electronics, Mechanical"
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                className="w-full px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm sm:text-base"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
                 Your Interests
               </label>
               <input
@@ -1012,16 +993,16 @@ function App() {
                 value={btechInterests}
                 onChange={(e) => setBtechInterests(e.target.value)}
                 placeholder="e.g., Web Development, AI/ML, Mobile Apps"
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                className="w-full px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm sm:text-base"
               />
             </div>
           </div>
-          
+
           <div className="text-center">
             <button
               onClick={handleGetBtechRecommendations}
               disabled={!btechBranch.trim() || !btechInterests.trim() || isLoadingBtech}
-              className={`px-8 py-3 rounded-xl font-medium transition-all duration-200 ${
+              className={`px-6 sm:px-8 py-3 rounded-xl font-medium transition-all duration-200 text-sm sm:text-base touch-target ${
                 btechBranch.trim() && btechInterests.trim() && !isLoadingBtech
                   ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:shadow-lg hover:scale-105 active:scale-95'
                   : 'bg-gray-300 text-gray-500 cursor-not-allowed'
@@ -1029,7 +1010,7 @@ function App() {
             >
               {isLoadingBtech ? (
                 <>
-                  <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <svg className="animate-spin -ml-1 mr-2 sm:mr-3 h-4 w-4 sm:h-5 sm:w-5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
@@ -1044,21 +1025,21 @@ function App() {
 
         {/* Recommendations */}
         {btechRecommendations.length > 0 && (
-          <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-8">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">Career Recommendations</h2>
-            <div className="space-y-4">
+          <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl p-4 sm:p-6 md:p-8">
+            <h2 className="text-xl sm:text-2xl font-bold text-gray-800 mb-4 sm:mb-6">Career Recommendations</h2>
+            <div className="space-y-3 sm:space-y-4">
               {btechRecommendations.map((recommendation, index) => (
                 <div key={index} className="border border-gray-200 rounded-xl overflow-hidden">
                   <button
                     onClick={() => toggleRecommendationExpansion(index)}
-                    className="w-full px-6 py-4 text-left hover:bg-gray-50 transition-colors duration-200 flex justify-between items-center"
+                    className="w-full px-4 sm:px-6 py-3 sm:py-4 text-left hover:bg-gray-50 transition-colors duration-200 flex justify-between items-center touch-target"
                   >
                     <div>
-                      <h3 className="text-lg font-semibold text-gray-800">{recommendation.role}</h3>
-                      <p className="text-gray-600">{recommendation.salaryRange}</p>
+                      <h3 className="text-base sm:text-lg font-semibold text-gray-800">{recommendation.role}</h3>
+                      <p className="text-xs sm:text-sm text-gray-600">{recommendation.salaryRange}</p>
                     </div>
                     <svg
-                      className={`w-5 h-5 text-gray-400 transition-transform duration-200 ${
+                      className={`w-4 h-4 sm:w-5 sm:h-5 text-gray-400 transition-transform duration-200 ${
                         expandedRecommendation === index ? 'rotate-180' : ''
                       }`}
                       fill="none"
