@@ -1,5 +1,5 @@
-CareerBuddy.AI 🚀
-CareerBuddy.AI is a comprehensive career guidance web application designed for high school and college students. By leveraging Google’s Gemini AI, it provides personalized academic and professional recommendations through interactive tools and real-time chat.
+CareerNova-AI 🚀
+CareerNova-AI is a comprehensive career guidance web application designed for high school and college students. By leveraging Google’s Gemini AI, it provides personalized academic and professional recommendations through interactive tools and real-time chat.
 
 🛠️ Tech Stack
 Frontend: React 18 (TypeScript)

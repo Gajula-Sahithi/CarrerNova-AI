@@ -475,7 +475,7 @@ function App() {
 
     try {
       // Create a career-focused prompt
-      const careerPrompt = `You are CareerBuddy.AI, a helpful career advisor for high school and college students. 
+      const careerPrompt = `You are CareerNova-AI, a helpful career advisor for high school and college students. 
       Please provide personalized, practical career guidance. Keep responses concise but informative.
       
       User question: ${chatInput.trim()}
@@ -640,7 +640,7 @@ function App() {
               </svg>
             </div>
             <h1 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent">
-              CareerBuddy.AI
+              CareerNova-AI
             </h1>
           </div>
           
@@ -677,7 +677,7 @@ function App() {
       <div className="max-w-4xl mx-auto text-center w-full">
         <div className="mb-6 sm:mb-8">
           <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold mb-3 sm:mb-4 bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent animate-pulse">
-            CareerBuddy.AI
+            CareerNova-AI
           </h1>
           <p className="text-lg sm:text-xl md:text-2xl text-gray-700 font-light px-2">
             Your personalized guide to a bright future!
